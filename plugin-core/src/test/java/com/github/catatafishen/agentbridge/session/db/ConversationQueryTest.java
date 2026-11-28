@@ -1,6 +1,7 @@
 package com.github.catatafishen.agentbridge.session.db;
 
 import com.github.catatafishen.agentbridge.bridge.EntryData;
+import com.github.catatafishen.agentbridge.services.hooks.HookStageResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -29,25 +31,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConversationQueryTest {
 
     private Connection conn;
-    private ConversationDatabase database;
     private ConversationWriter writer;
     private ConversationQuery query;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() throws ClassNotFoundException, SQLException {
         Class.forName("org.sqlite.JDBC");
         conn = DriverManager.getConnection("jdbc:sqlite::memory:");
         try (Statement s = conn.createStatement()) {
             s.execute("PRAGMA foreign_keys = ON");
         }
-        database = new ConversationDatabase();
+        ConversationDatabase database = new ConversationDatabase();
         database.initializeWithConnection(conn);
         writer = new ConversationWriter(database);
         query = new ConversationQuery(database);
     }
 
     @AfterEach
-    void tearDown() throws Exception {
+    void tearDown() throws SQLException {
         if (conn != null) conn.close();
     }
 
@@ -623,6 +624,32 @@ class ConversationQueryTest {
 
             List<ConversationQuery.ToolCallHistoryEntry> history = query.loadToolCallHistory(3, null);
             assertEquals(3, history.size());
+        }
+
+        @Test
+        void loadToolCallHistoryAttachesHookStagesToTheirOwnToolCall() {
+            EntryData.ToolCall hooked = new EntryData.ToolCall("agentbridge-run_command", null, "shell", "ok",
+                "completed", null, null, false, null, "run_command", "2026-01-01T10:00:01Z", "", "", "ev-hooked");
+            EntryData.ToolCall plain = new EntryData.ToolCall("agentbridge-read_file", null, "read", "ok",
+                "completed", null, null, false, null, "read_file", "2026-01-01T10:00:02Z", "", "", "ev-plain");
+            writer.recordEntries("sess-1", "Copilot", "copilot", List.of(
+                new EntryData.Prompt("Run", "2026-01-01T10:00:00Z", null, "t1", "t1"), hooked, plain));
+            writer.markToolCallMcp("ev-hooked");
+            writer.markToolCallMcp("ev-plain");
+            writer.recordHookStages("ev-hooked", List.of(
+                new HookStageResult("permission", "check-auth.sh", "allowed", 5, null),
+                new HookStageResult("pre", "inject-env.sh", "modified", 12, "added a variable")));
+
+            List<ConversationQuery.ToolCallHistoryEntry> history = query.loadToolCallHistory(10, null);
+
+            assertEquals(List.of("ev-plain", "ev-hooked"),
+                history.stream().map(ConversationQuery.ToolCallHistoryEntry::eventId).toList());
+            assertFalse(history.get(0).hasHooks());
+            ConversationQuery.ToolCallHistoryEntry withHooks = history.get(1);
+            assertTrue(withHooks.hasHooks());
+            assertEquals(List.of("check-auth.sh", "inject-env.sh"),
+                withHooks.hookStages().stream().map(ConversationQuery.HookStageEntry::scriptName).toList());
+            assertEquals("added a variable", withHooks.hookStages().get(1).detail());
         }
     }
 

@@ -645,18 +645,12 @@ public final class ConversationQuery {
     private Map<String, List<HookStageEntry>> loadHookStagesBatch(
         @NotNull Connection conn, @NotNull List<String> eventIds) throws SQLException {
         if (eventIds.isEmpty()) return Map.of();
-        // Build IN clause with placeholders
-        StringBuilder placeholders = new StringBuilder();
-        for (int i = 0; i < eventIds.size(); i++) {
-            if (i > 0) placeholders.append(',');
-            placeholders.append('?');
-        }
-        String sql = "SELECT tool_event_id, trigger_kind, entry_id, outcome, duration_ms, outcome_reason " +
-            "FROM hook_executions WHERE tool_event_id IN (" + placeholders + ") ORDER BY rowid";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            for (int i = 0; i < eventIds.size(); i++) {
-                ps.setString(i + 1, eventIds.get(i));
-            }
+        // The ids are one bound JSON array (SqlJson.array), so the SQL stays a constant.
+        try (PreparedStatement ps = conn.prepareStatement("""
+            SELECT tool_event_id, trigger_kind, entry_id, outcome, duration_ms, outcome_reason
+            FROM hook_executions WHERE tool_event_id IN (SELECT value FROM json_each(?))
+            ORDER BY rowid""")) {
+            ps.setString(1, SqlJson.array(eventIds));
             ResultSet rs = ps.executeQuery();
             Map<String, List<HookStageEntry>> map = new HashMap<>();
             while (rs.next()) {
