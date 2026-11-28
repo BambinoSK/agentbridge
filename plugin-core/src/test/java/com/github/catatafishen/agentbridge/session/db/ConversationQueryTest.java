@@ -105,7 +105,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 2, 1, null, null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(2, results.size());
             assertEquals("Second", results.get(0).userMessage());
@@ -141,7 +141,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, "sess-1", null, null, null, null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Session 1", results.get(0).userMessage());
@@ -163,7 +163,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, "auth", null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Fix the bug in auth", results.get(0).userMessage());
@@ -176,7 +176,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, "bug", null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
         }
@@ -194,7 +194,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, "HashMap", null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Help", results.get(0).userMessage());
@@ -212,7 +212,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, "read_file", null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Read it", results.get(0).userMessage());
@@ -230,7 +230,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, "auth/Login", null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Write", results.get(0).userMessage());
@@ -254,7 +254,7 @@ class ConversationQueryTest {
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
                 Instant.parse("2026-01-01T10:00:00Z"), Instant.parse("2026-01-01T15:00:00Z"),
-                false, false, 8000, null, null);
+                false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Middle", results.get(0).userMessage());
@@ -269,7 +269,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, "claude",
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("From Claude", results.get(0).userMessage());
@@ -290,7 +290,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, "feature", null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("On feature", results.get(0).userMessage());
@@ -313,7 +313,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
-                null, null, false, true, 8000, null, null);
+                null, null, false, true, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertFalse(results.get(0).toolCalls().isEmpty());
@@ -329,7 +329,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
-                null, null, true, false, 8000, null, null);
+                null, null, true, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertFalse(results.get(0).thinkingBlocks().isEmpty());
@@ -346,7 +346,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertTrue(results.get(0).toolCalls().isEmpty());
@@ -379,7 +379,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
-                null, null, false, false, 8000, "authentication", null);
+                null, null, false, false, 8000, "authentication", null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Fix authentication bug", results.get(0).userMessage());
@@ -399,7 +399,7 @@ class ConversationQueryTest {
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
                 null, null, false, false, 8000, "ConcurrentHashMap",
-                ConversationQuery.SearchScope.defaultScope());
+                ConversationQuery.SearchScope.defaultScope(), false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Help", results.get(0).userMessage());
@@ -415,7 +415,7 @@ class ConversationQueryTest {
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
                 null, null, false, false, 8000, "singleton",
-                EnumSet.of(ConversationQuery.SearchScope.THINKING));
+                EnumSet.of(ConversationQuery.SearchScope.THINKING), false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
         }
@@ -432,7 +432,7 @@ class ConversationQueryTest {
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
                 null, null, false, false, 8000, "AuthService",
-                EnumSet.of(ConversationQuery.SearchScope.TOOL_CALLS));
+                EnumSet.of(ConversationQuery.SearchScope.TOOL_CALLS), false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
         }
@@ -445,7 +445,7 @@ class ConversationQueryTest {
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, null, null, null, null, null, null,
                 null, null, false, false, 8000, "Everywhere",
-                EnumSet.noneOf(ConversationQuery.SearchScope.class));
+                EnumSet.noneOf(ConversationQuery.SearchScope.class), false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertTrue(results.isEmpty());
         }
@@ -526,7 +526,7 @@ class ConversationQueryTest {
 
             var params = new ConversationQuery.QueryParams(
                 null, null, 10, null, "NPE", null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
             List<ConversationQuery.TurnSummary> results = query.query(params);
             assertEquals(1, results.size());
             assertEquals("Start", results.get(0).userMessage());

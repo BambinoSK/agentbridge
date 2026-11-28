@@ -29,6 +29,9 @@ import java.util.Locale;
  * {@code user_message} matches both the user prompt text and any human-typed nudges;
  * {@code assistant_text} matches the assistant reply; {@code tool_name} and
  * {@code file_path} match tool-call events.
+ *
+ * <p>Sub-agents are left out unless {@code include_sub_agents} is set: then the content filters also match what
+ * a sub-agent did, and each turn lists its sub-agents.
  */
 public final class QueryTurnsTool extends EditorTool {
 
@@ -47,6 +50,7 @@ public final class QueryTurnsTool extends EditorTool {
     private static final String PARAM_INCLUDE_THINKING = "include_thinking";
     private static final String PARAM_INCLUDE_TOOL_CALLS = "include_tool_calls";
     private static final String PARAM_MAX_CHARS = "max_chars";
+    private static final String PARAM_INCLUDE_SUB_AGENTS = "include_sub_agents";
     static final int MAX_RESPONSE_CHARS = 12_000;
 
     private static final DateTimeFormatter DISPLAY_FMT =
@@ -89,6 +93,15 @@ public final class QueryTurnsTool extends EditorTool {
             - agent_name: exchanges from sessions where agent name contains this (e.g. "copilot")
             - since / until: time range (flexible formats: "5m", "2h", "2026-05-10", ISO 8601)
 
+            Sub-agents (off by default): sub-agents are stored apart from the main agent, so the filters \
+            above miss what a sub-agent did. include_sub_agents=true extends assistant_text to the prompt \
+            and description a sub-agent was given and to its result and replies, tool_name to sub-agent \
+            tool calls and sub-agent types (e.g. "explore"), and file_path to sub-agent tool arguments (a \
+            looser match: any text there); user_message stays the user's own text. Each exchange then \
+            lists its sub-agents: type, description, status, prompt, result and replies (each cut to \
+            %d characters), plus their reasoning and tool calls when include_thinking or \
+            include_tool_calls is set.
+
             Output control (all off by default):
             - include_thinking: include model reasoning blocks
             - include_tool_calls: include tool name, arguments, and output size
@@ -96,7 +109,8 @@ public final class QueryTurnsTool extends EditorTool {
 
             Navigation: each result includes prev_turn_id (UUID of the next-older exchange).
             To drill into an exchange: query_conversation_history(turn_id="uuid", include_tool_calls=true)
-            To page backward: query_conversation_history(last_n=5, offset=5) or use the prev_turn_id.""";
+            To page backward: query_conversation_history(last_n=5, offset=5) or use the prev_turn_id."""
+            .formatted(TurnHistoryFormatter.MAX_SUB_AGENT_FIELD_CHARS);
     }
 
     @Override
@@ -140,6 +154,8 @@ public final class QueryTurnsTool extends EditorTool {
                 "Include model reasoning blocks (default false)."),
             Param.optional(PARAM_INCLUDE_TOOL_CALLS, TYPE_BOOLEAN,
                 "Include tool names, arguments, and output sizes (default false)."),
+            Param.optional(PARAM_INCLUDE_SUB_AGENTS, TYPE_BOOLEAN,
+                "Also search inside sub-agents and list each turn's sub-agents (default false)."),
             Param.optional(PARAM_MAX_CHARS, TYPE_INTEGER,
                 "Total character budget for the response (default 8000, maximum "
                     + MAX_RESPONSE_CHARS + ").")
@@ -167,6 +183,7 @@ public final class QueryTurnsTool extends EditorTool {
         String agentName = stringOrNull(args, PARAM_AGENT_NAME);
         boolean includeThinking = boolOrDefault(args, PARAM_INCLUDE_THINKING, false);
         boolean includeToolCalls = boolOrDefault(args, PARAM_INCLUDE_TOOL_CALLS, false);
+        boolean includeSubAgents = boolOrDefault(args, PARAM_INCLUDE_SUB_AGENTS, false);
         int maxChars = normalizeMaxChars(intOrDefault(args, PARAM_MAX_CHARS, 8000));
 
         Instant since;
@@ -194,7 +211,8 @@ public final class QueryTurnsTool extends EditorTool {
             userMessage, assistantText, toolName, filePath, branch, agentName,
             since, until,
             includeThinking, includeToolCalls, maxChars,
-            null, null
+            null, null,
+            includeSubAgents, includeSubAgents
         );
 
         List<ConversationQuery.TurnSummary> turns = store.query(params);
@@ -222,6 +240,7 @@ public final class QueryTurnsTool extends EditorTool {
             appendTurnAssistantText(sb, turn);
             appendThinkingBlocks(sb, turn);
             appendToolCalls(sb, turn);
+            TurnHistoryFormatter.appendSubAgents(sb, turn.subAgents());
             sb.append("---\n");
         }
 
@@ -276,24 +295,8 @@ public final class QueryTurnsTool extends EditorTool {
 
     private static void appendToolCalls(@NotNull StringBuilder sb, @NotNull ConversationQuery.TurnSummary turn) {
         for (ConversationQuery.ToolCallSummary tc : turn.toolCalls()) {
-            appendSingleToolCall(sb, tc);
+            TurnHistoryFormatter.appendToolCall(sb, "  ", tc);
         }
-    }
-
-    private static void appendSingleToolCall(@NotNull StringBuilder sb, @NotNull ConversationQuery.ToolCallSummary tc) {
-        sb.append("  → ").append(tc.toolName());
-        if (tc.arguments() != null && !tc.arguments().isEmpty()) {
-            String args = tc.arguments().replace("\n", " ");
-            if (args.length() > 120) args = args.substring(0, 117) + "...";
-            sb.append(" ").append(args);
-        }
-        if (tc.outputSizeBytes() != null) {
-            sb.append(" → ").append(tc.outputSizeBytes()).append(" bytes");
-        }
-        if (tc.status() != null && !tc.status().isEmpty()) {
-            sb.append(" [").append(tc.status()).append("]");
-        }
-        sb.append("\n");
     }
 
     @NotNull

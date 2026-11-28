@@ -7,6 +7,7 @@ import com.github.catatafishen.agentbridge.session.db.ConversationQuery
 import com.github.catatafishen.agentbridge.session.db.ConversationService
 import com.github.catatafishen.agentbridge.ui.BroadcastChatPanel
 import com.github.catatafishen.agentbridge.ui.LineDiffBar
+import com.github.catatafishen.agentbridge.ui.WrapLayout
 import com.github.catatafishen.agentbridge.ui.side.PromptsPanel.Companion.MAX_CHARS
 import com.github.catatafishen.agentbridge.ui.side.PromptsPanel.Companion.MAX_ROWS
 import com.intellij.openapi.Disposable
@@ -57,6 +58,10 @@ internal class PromptsPanel(
     private val scopeText = JCheckBox("Text events", true).apply { font = JBUI.Fonts.miniFont(); isOpaque = false }
     private val scopeThinking = JCheckBox("Thinking", false).apply { font = JBUI.Fonts.miniFont(); isOpaque = false }
     private val scopeToolCalls = JCheckBox("Tool I/O", false).apply { font = JBUI.Fonts.miniFont(); isOpaque = false }
+    private val scopeSubAgents = JCheckBox("Sub-agents", false).apply {
+        font = JBUI.Fonts.miniFont(); isOpaque = false
+        toolTipText = "Also search what sub-agents did: the checked scopes, the tool filter and the file filter"
+    }
 
     // ── Filter controls (inside advanced panel) ──────────────────────────────
 
@@ -201,6 +206,7 @@ internal class PromptsPanel(
         scopeText.addActionListener(scopeListener)
         scopeThinking.addActionListener(scopeListener)
         scopeToolCalls.addActionListener(scopeListener)
+        scopeSubAgents.addActionListener(scopeListener)
 
         advancedToggle.addActionListener { toggleAdvanced() }
 
@@ -273,13 +279,15 @@ internal class PromptsPanel(
         val gap = JBUI.scale(2)
 
         // Row 0: scope checkboxes (spans all columns)
-        val scopeRow = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0)).apply {
+        // WrapLayout: the side panel is often too narrow for all scope checkboxes on one line.
+        val scopeRow = JPanel(WrapLayout(FlowLayout.LEFT, JBUI.scale(4), 0)).apply {
             isOpaque = false
             add(JLabel("Search in:").apply { font = JBUI.Fonts.miniFont() })
             add(scopePrompt)
             add(scopeText)
             add(scopeThinking)
             add(scopeToolCalls)
+            add(scopeSubAgents)
         }
         advancedPanel.add(
             scopeRow, gbc(
@@ -430,7 +438,8 @@ internal class PromptsPanel(
 
     /**
      * SQL-backed refresh: queries conversation DB with all active filters.
-     * Text search is scoped to the checked event types (user prompt, text events, thinking, tool I/O).
+     * Text search is scoped to the checked event types (user prompt, text events, thinking, tool I/O);
+     * "Sub-agents" extends the text, tool and file filters into what sub-agents did.
      */
     private fun reloadWithSqlFilters(scrollToBottom: Boolean, postLoad: (() -> Unit)? = null) {
         val combinedText = searchField.text.orEmpty().trim().takeIf { it.isNotEmpty() }
@@ -440,6 +449,7 @@ internal class PromptsPanel(
         val tool = (toolCombo.selectedItem as? String)?.takeIf { it != ALL_TOOLS }
         val file = fileField.text.trim().takeIf { it.isNotEmpty() }
         val scopes = if (combinedText != null) buildSearchScopes() else null
+        val searchSubAgents = scopeSubAgents.isSelected
 
         val serial = historyLoadSerial.incrementAndGet()
         val limit = displayedCount + 1
@@ -448,7 +458,8 @@ internal class PromptsPanel(
                 null, null, limit, null,
                 null, null, tool, file, branch, agent,
                 null, null, false, false, Int.MAX_VALUE,
-                combinedText, scopes
+                combinedText, scopes,
+                searchSubAgents, false
             )
             val turns = sessionStore.query(params).toList()
             val hasMore = turns.size > displayedCount
@@ -530,9 +541,11 @@ internal class PromptsPanel(
         // Main search box: prefer combinedText, then userMessage, then assistantText.
         // When assistantText is the sole filter, select the Text Events scope so the panel
         // surfaces those turns (Prompt scope alone would miss assistant-text matches).
+        // Text Events also covers the sub-agent text that assistantText matches with searchSubAgents.
         val assistantTextOnly = params.assistantText != null
             && params.combinedText == null && params.userMessage == null
         searchField.text = params.combinedText ?: params.userMessage ?: params.assistantText ?: ""
+        scopeSubAgents.isSelected = params.searchSubAgents
 
         if (assistantTextOnly) {
             scopePrompt.isSelected = false
@@ -545,7 +558,7 @@ internal class PromptsPanel(
         params.filePath?.takeIf { it.isNotEmpty() }?.let { fileField.text = it }
 
         val hasAdvanced = !params.branch.isNullOrEmpty() || !params.agentName.isNullOrEmpty() ||
-            !params.toolName.isNullOrEmpty() || !params.filePath.isNullOrEmpty()
+            !params.toolName.isNullOrEmpty() || !params.filePath.isNullOrEmpty() || params.searchSubAgents
         if (hasAdvanced && !advancedVisible) toggleAdvanced()
 
         refresh()

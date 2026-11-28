@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * Executes structured SQL queries against {@link ConversationDatabase} and returns
@@ -77,7 +78,11 @@ public final class ConversationQuery {
         // Combined free-text search across multiple event types using OR logic (see SearchScope).
         @Nullable String combinedText,
         // Which event types to search when combinedText is set. Defaults to SearchScope.defaultScope() when null.
-        @Nullable Set<SearchScope> combinedScopes
+        @Nullable Set<SearchScope> combinedScopes,
+        // Extends the assistant-text, tool-name, file-path and combined-text filters into sub-agents.
+        boolean searchSubAgents,
+        // Loads each turn's TurnSummary.subAgents; a caller that only filters (the Prompts panel) leaves it off.
+        boolean showSubAgents
     ) {
         /**
          * Default output: last 5 turns, prompt + assistant text only.
@@ -85,7 +90,7 @@ public final class ConversationQuery {
         public static QueryParams lastN(int n) {
             return new QueryParams(null, null, n, null,
                 null, null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
         }
 
         /**
@@ -94,18 +99,38 @@ public final class ConversationQuery {
         public static QueryParams byTurnId(String turnId) {
             return new QueryParams(turnId, null, null, null,
                 null, null, null, null, null, null,
-                null, null, false, false, 8000, null, null);
+                null, null, false, false, 8000, null, null, false, false);
         }
     }
 
     /**
-     * Single tool call within a turn, used when {@code includeToolCalls} is true.
+     * Single tool call within a turn (or within one of its sub-agents), used when {@code includeToolCalls} is true.
      */
     public record ToolCallSummary(
         @NotNull String toolName,
         @Nullable String arguments,
         @Nullable String status,
         @Nullable Integer outputSizeBytes
+    ) {
+    }
+
+    /**
+     * One sub-agent a turn started, loaded when {@link QueryParams#showSubAgents()} is true.
+     *
+     * @param texts          the sub-agent's own replies, in order; some agents (OpenCode) put the real
+     *                       report here and leave only a placeholder in {@code result}
+     * @param thinkingBlocks its reasoning; empty unless {@code includeThinking}
+     * @param toolCalls      its tool calls; empty unless {@code includeToolCalls}
+     */
+    public record SubAgentSummary(
+        @NotNull String agentType,
+        @NotNull String description,
+        @Nullable String prompt,
+        @Nullable String result,
+        @Nullable String status,
+        @NotNull List<String> texts,
+        @NotNull List<String> thinkingBlocks,
+        @NotNull List<ToolCallSummary> toolCalls
     ) {
     }
 
@@ -164,7 +189,8 @@ public final class ConversationQuery {
         long durationMs,
         int linesAdded,
         int linesRemoved,
-        @NotNull List<String> commitHashes
+        @NotNull List<String> commitHashes,
+        @NotNull List<SubAgentSummary> subAgents
     ) {
     }
 
@@ -315,8 +341,30 @@ public final class ConversationQuery {
         }
     }
 
+    @NotNull
+    private static String likePattern(@NotNull String text) {
+        return "%" + text.toLowerCase(Locale.ROOT) + "%";
+    }
+
+    /**
+     * A filter whose main-agent clause has one {@code ?} for {@code likePattern}: binds it, then, when the query
+     * searches sub-agents, ORs in the sub-agent clause, which binds its own parameters after it.
+     */
+    @NotNull
+    private static String withSubAgents(
+        @NotNull QueryParams p,
+        @NotNull String mainClause,
+        @NotNull String likePattern,
+        @NotNull List<Object> sqlParams,
+        @NotNull BiFunction<String, List<Object>, String> subAgentClause
+    ) {
+        sqlParams.add(likePattern);
+        if (!p.searchSubAgents()) return mainClause;
+        return "(" + mainClause + " OR " + subAgentClause.apply(likePattern, sqlParams) + ")";
+    }
+
     private void addUserMessageFilter(QueryParams p, List<String> whereClauses, List<Object> sqlParams) {
-        String likePattern = "%" + p.userMessage().toLowerCase(Locale.ROOT) + "%";
+        String likePattern = likePattern(p.userMessage());
         whereClauses.add("""
             (lower(t.prompt_text) LIKE ?
              OR EXISTS (
@@ -330,43 +378,37 @@ public final class ConversationQuery {
     }
 
     private void addAssistantTextFilter(QueryParams p, List<String> whereClauses, List<Object> sqlParams) {
-        String likePattern = "%" + p.assistantText().toLowerCase(Locale.ROOT) + "%";
-        whereClauses.add("""
+        whereClauses.add(withSubAgents(p, """
             EXISTS (
               SELECT 1 FROM events e3
               JOIN text_events te ON e3.id = te.event_id
               WHERE e3.turn_id = t.id AND lower(te.content) LIKE ?
             )
-            """);
-        sqlParams.add(likePattern);
+            """, likePattern(p.assistantText()), sqlParams, SubAgentHistoryQuery::assistantTextClause));
     }
 
     private void addToolNameFilter(QueryParams p, List<String> whereClauses, List<Object> sqlParams) {
-        String likePattern = "%" + p.toolName().toLowerCase(Locale.ROOT) + "%";
-        whereClauses.add("""
+        whereClauses.add(withSubAgents(p, """
             EXISTS (
               SELECT 1 FROM events e4
               JOIN tool_call_events tc ON e4.id = tc.event_id
               WHERE e4.turn_id = t.id AND lower(tc.tool_name) LIKE ?
             )
-            """);
-        sqlParams.add(likePattern);
+            """, likePattern(p.toolName()), sqlParams, SubAgentHistoryQuery::toolNameClause));
     }
 
     private void addFilePathFilter(QueryParams p, List<String> whereClauses, List<Object> sqlParams) {
-        String likePattern = "%" + p.filePath().toLowerCase(Locale.ROOT) + "%";
-        whereClauses.add("""
+        whereClauses.add(withSubAgents(p, """
             EXISTS (
               SELECT 1 FROM events e5
               JOIN tool_call_events tc ON e5.id = tc.event_id
               WHERE e5.turn_id = t.id AND lower(tc.file_path) LIKE ?
             )
-            """);
-        sqlParams.add(likePattern);
+            """, likePattern(p.filePath()), sqlParams, SubAgentHistoryQuery::filePathClause));
     }
 
     private void addCombinedTextFilter(QueryParams p, List<String> whereClauses, List<Object> sqlParams) {
-        String likePattern = "%" + p.combinedText().toLowerCase(Locale.ROOT) + "%";
+        String likePattern = likePattern(p.combinedText());
         Set<SearchScope> scopes = p.combinedScopes() != null ? p.combinedScopes() : SearchScope.defaultScope();
         List<String> orClauses = new ArrayList<>();
         if (scopes.contains(SearchScope.USER_PROMPT)) {
@@ -404,6 +446,9 @@ public final class ConversationQuery {
                 """);
             sqlParams.add(likePattern);
             sqlParams.add(likePattern);
+        }
+        if (p.searchSubAgents()) {
+            orClauses.addAll(SubAgentHistoryQuery.combinedTextClauses(scopes, likePattern, sqlParams));
         }
         if (!orClauses.isEmpty()) {
             whereClauses.add("(" + String.join(" OR ", orClauses) + ")");
@@ -470,6 +515,8 @@ public final class ConversationQuery {
         List<ToolCallSummary> toolCalls = p.includeToolCalls()
             ? loadToolCalls(conn, turnId) : List.of();
         List<String> commitHashes = loadCommitHashesForTurn(conn, turnId);
+        List<SubAgentSummary> subAgents = p.showSubAgents()
+            ? SubAgentHistoryQuery.load(conn, turnId, p.includeThinking(), p.includeToolCalls()) : List.of();
 
         return new TurnSummary(
             turnId, sessionId, prevTurnId,
@@ -478,7 +525,7 @@ public final class ConversationQuery {
             model, branch, timestamp, toolCallCount,
             toolCalls, thinkingBlocks,
             inputTokens, outputTokens, durationMs,
-            linesAdded, linesRemoved, commitHashes
+            linesAdded, linesRemoved, commitHashes, subAgents
         );
     }
 
